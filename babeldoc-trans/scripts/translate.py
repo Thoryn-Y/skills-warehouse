@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""BabelDOC 论文翻译封装脚本（零外部 API 版）。
+"""BabelDOC 论文翻译封装脚本（免密钥版）。
 
 翻译由 Agent 在对话中完成，脚本只负责「解析版面 → 收集源文本」和
-「回填译文 → 渲染中文 PDF」两端，**不调用任何外部 API、不需要 API key**。
+「回填译文 → 渲染中文 PDF」两端，**不直连任何翻译 API、不读取 BABELDOC_API_KEY**；
+翻译请求由宿主智能体发起，本机无需配置任何翻译 API 密钥。
 
 三阶段用法
 -----------------------------------------------------------------
@@ -514,7 +515,7 @@ def report_status(work: Path, sources: list[dict], translations: dict[str, str])
 def stage_collect(args, work: Path, pdf: Path) -> None:
     from offline_translator import run_babeldoc_offline
 
-    print("[PASS1] 解析版面并收集源文本（零外部 API，不渲染 PDF）...", flush=True)
+    print("[PASS1] 解析版面并收集源文本（无翻译请求，不渲染 PDF）...", flush=True)
     t = run_babeldoc_offline(
         pdf,
         work,
@@ -702,7 +703,7 @@ def stage_render(args, work: Path, pdf: Path, out_dir: Path) -> None:
         translations[title_en] = title_zh
     print(f"[TITLE-ZH] {title_zh}", flush=True)
 
-    print("[PASS2] 回填译文并渲染中文 PDF（零外部 API）...", flush=True)
+    print("[PASS2] 回填译文并渲染中文 PDF（无翻译请求）...", flush=True)
     t = run_babeldoc_offline(
         pdf,
         work,
@@ -825,7 +826,7 @@ def _measure_pdf(pdf: Path) -> tuple[int, int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="BabelDOC 论文翻译（零外部 API，译文由 Agent 在对话中提供）"
+        description="BabelDOC 论文翻译（免密钥，译文由宿主智能体在对话中提供）"
     )
     ap.add_argument("source", help="arxiv URL / arxiv ID / 本地 PDF 路径")
     ap.add_argument("--output-dir", default=None, help="最终 PDF 输出目录（默认：本地源 PDF 所在目录；传入 URL/arxiv 时退回 ~/babeldoc_output）")
@@ -853,7 +854,7 @@ def main() -> None:
     args = ap.parse_args()
 
     if any(getattr(args, d) is not None for d in ("api_key", "api_base", "model", "qps")):
-        print("[WARN] --api-key/--api-base/--model/--qps 已废弃并被忽略：本 skill 不再调用外部 API。", flush=True)
+        print("[WARN] --api-key/--api-base/--model/--qps 已废弃并被忽略：本技能不再直连翻译 API，翻译由宿主智能体完成。", flush=True)
 
     if args.output_dir:
         out_dir = Path(args.output_dir).resolve()

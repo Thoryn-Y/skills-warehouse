@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# setup.sh — babeldoc-trans skill 一键安装依赖（零外部 API 版）
+# setup.sh — babeldoc-trans 技能一键安装依赖（免密钥版）
 #
 # 用法:
 #   bash setup.sh
@@ -10,14 +10,15 @@
 #   - pymupdf                 (标题提取兜底 / 输出 PDF 验收统计)
 #   - opencv-python-headless  (babeldoc 图像处理依赖)
 #
-# 注意: 本 skill 不调用任何外部翻译 API，翻译由 Agent 在对话中完成，
-#       因此 **不需要 openai 包，也不需要任何 API key**。
+# 注意: 本技能自身不直连任何翻译 API，也不读取 BABELDOC_API_KEY；翻译请求由宿主智能体
+#       用其自身的模型通道发起（内部 API / 内置或代转官方 API）。因此 **不需要 openai 包，
+#       也不需要在本机配置任何翻译 API 密钥**。
 
 set -euo pipefail
 
 echo "=============================="
 echo " babeldoc-trans 依赖安装"
-echo " (零外部 API 版，无需 API key)"
+echo " (免密钥版，无需在本机配置 API 密钥)"
 echo "=============================="
 echo ""
 
@@ -67,7 +68,7 @@ PASS=true
 }
 
 "$PY" -c "from babeldoc.format.pdf.high_level import async_translate; print('  babeldoc.high_level: ok')" 2>/dev/null || {
-    echo "  babeldoc.high_level: 导入失败（版本可能不兼容，本 skill 基于 babeldoc 0.6.x）"
+    echo "  babeldoc.high_level: 导入失败（版本可能不兼容，本技能基于 babeldoc 0.6.x）"
     PASS=false
 }
 
@@ -98,7 +99,7 @@ echo "  可选：提前预热"
 echo "    $PY -c \"import babeldoc.format.pdf.high_level as h; h.init()\""
 
 echo ""
-echo "==> 无需配置 API Key（本 skill 不调用外部翻译服务）"
+echo "==> 无需在本机配置 API 密钥（翻译请求由宿主智能体发起）"
 echo ""
 echo "快速开始（三阶段）:"
 echo "  1) $PY $(dirname "$0")/translate.py paper.pdf --output-dir ~/papers_zh --collect-only"

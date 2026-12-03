@@ -1,13 +1,17 @@
 ---
 name: babeldoc-trans
-description: "PDF论文自动翻译工具。使用 BabelDOC 引擎将英文 PDF 论文翻译为中文，保留原始版面（图表、公式、图片位置不变），输出文件自动以论文的中文标题命名。翻译由 Agent 在对话中完成，不依赖任何外部翻译 API、无需 API key。支持 arxiv URL / arxiv ID / 本地 PDF 路径作为输入。当用户发送 arxiv 链接、上传 PDF 文件、或说翻译论文、翻译这篇 PDF、translate paper、把论文译成中文时触发。"
+description: "PDF论文自动翻译工具。使用 BabelDOC 引擎将英文 PDF 论文翻译为中文，保留原始版面（图表、公式、图片位置不变），输出文件自动以论文的中文标题命名。翻译由 Agent 在对话中完成，不依赖外部翻译 API、无需在本机配置任何翻译 API 密钥。支持 arxiv URL / arxiv ID / 本地 PDF 路径作为输入。当用户发送 arxiv 链接、上传 PDF 文件、或说翻译论文、翻译这篇 PDF、translate paper、把论文译成中文时触发。"
 ---
 
-# BabelDOC 论文翻译（零外部 API）
+# BabelDOC 论文翻译（免密钥）
 
 基于 [BabelDOC](https://github.com/funstory-ai/BabelDOC) 的论文 PDF 翻译封装。
 版面分析、公式保护、字体嵌入全部本地完成；**翻译由你（Agent）在对话中直接完成**，
-通过自定义翻译器注入回 babeldoc 渲染管线，**全程不调用任何外部 API、不需要 API key**。
+通过自定义翻译器注入回 babeldoc 渲染管线。
+
+本技能与 BabelDOC 自身**不发起翻译请求、不读取 `BABELDOC_API_KEY`**；
+模型调用由**宿主智能体**发起（智能体软件内部的 API，或其内置、代转官方的 API），
+密钥与计费都在宿主侧，因此**用户不需要在自己电脑上配置任何翻译 API 密钥或环境变量**。
 
 ## 触发条件
 
@@ -20,7 +24,7 @@ description: "PDF论文自动翻译工具。使用 BabelDOC 引擎将英文 PDF 
 
 必须用带 babeldoc / onnxruntime / pymupdf 的 Python 环境。若机主无指定，每次运行需向机主询问使用哪个环境。
 
-下文用 `$PY` 代指该解释器（运行前由机主指定，或询问机主后确定），`$SKILL` 代指本 skill 目录。
+下文用 `$PY` 代指该解释器（运行前由机主指定，或询问机主后确定），`$SKILL` 代指本技能目录。
 
 ## 工作流程（三阶段，agent 在环）
 
@@ -28,7 +32,7 @@ description: "PDF论文自动翻译工具。使用 BabelDOC 引擎将英文 PDF 
 > 不传 `--output-dir` 时，脚本会自动把成品 PDF 与中间文件 `work/` 都放到**源文件旁边**；
 > 只有用户明确要求「输出到别的目录」时，才传 `--output-dir`。**不要为了"整洁"自行指定其他输出目录**。
 
-### 阶段 1 — 收集源文本（零 API）
+### 阶段 1 — 收集源文本（无翻译请求）
 
 ```bash
 $PY "$SKILL/scripts/translate.py" "<输入>" --collect-only
@@ -122,7 +126,8 @@ $PY "$SKILL/scripts/translate.py" "<输入>"
 ## 注意事项
 
 - **遇到想不通的异常先看故障案例库**：凡是流水线行为「想不通为什么」的异常（覆盖率异常、`pending` 为空、无法重跑、渲染命中率低等），先看 `references/故障案例与恢复.md`——那是可累积的故障案例库，收录实际遇到的现象、根因与恢复流程。
-- **无需任何 API key**，也不要去设置 `BABELDOC_API_KEY`。旧的 `--api-key/--api-base/--model/--qps`
+- **无需在本机配置任何翻译 API 密钥**，也不要去设置 `BABELDOC_API_KEY`——翻译请求由你（宿主智能体）
+  自身的模型通道发起，密钥与计费都在宿主侧。旧的 `--api-key/--api-base/--model/--qps`
   参数已废弃，传了会被忽略并告警。
 - 版面分析会跑两遍（阶段 1 与阶段 3 各一次），这是两遍法的固有代价。
   阶段 1 已关闭 PDF 写盘，比阶段 3 略快。14 页论文单遍约 1–3 分钟（GPU）。

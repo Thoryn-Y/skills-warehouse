@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""babeldoc 零外部 API 翻译注入器。
+"""babeldoc 免密钥翻译注入器（查表注入，不直连翻译 API）。
 
 机制（已读 babeldoc 0.6.4 源码确认并实测）
 -------------------------------------------------
@@ -23,7 +23,8 @@
 - ``mode="collect"``：不翻译，只把每个 ``input`` 记录到 ``self.collected``，原样返回。
 - ``mode="lookup"``：按 ``input`` 查 Agent 译文表，返回译文；查不到则退化为原文。
 
-全程不发起任何外部 API 请求。
+本注入器本身不发任何翻译 API 请求：真正的大模型调用发生在宿主智能体（Agent）那一侧，
+由它把译文写进译文表后，本模块只做查表回填。
 """
 
 from __future__ import annotations
@@ -112,7 +113,7 @@ class _NullCache:
 
 
 class OfflineTranslator(BaseTranslator):
-    """本地注入式翻译器：不调用任何外部 API。"""
+    """本地注入式翻译器：不发起任何翻译 API 请求（不初始化 OpenAI 客户端）。"""
 
     name = "offline"
 
@@ -475,7 +476,7 @@ def run_babeldoc_offline(
     tolerate_errors: bool = False,
     progress_cb=None,
 ) -> OfflineTranslator:
-    """跑一遍 babeldoc 管线（零外部 API）。返回携带统计信息的 translator。
+    """跑一遍 babeldoc 管线（无翻译请求，译文由注入器查表提供）。返回携带统计信息的 translator。
 
     ``tolerate_errors=True`` 时，管线后段（渲染/写盘）报错不会抛出，
     以免丢掉 collect 阶段已经攒在内存里的源文本。错误记录在 ``trans.error``。
