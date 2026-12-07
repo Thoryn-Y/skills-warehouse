@@ -1,6 +1,6 @@
 # skills-warehouse
 
-> 人工智能代理技能的个人收藏。如果它对我有用，它就在这里。  
+> 智能体技能的个人收藏。如果它对我有用，它就在这里。  
 > A personal stash of AI agent skills. If it's useful to me, it's in here.
 
 请随意浏览，但不保证它会适合您的工作流程。  
@@ -16,7 +16,7 @@ Feel free to browse, but no promises it'll fit your workflow.
 |------|------|----------|
 | [`ai-code-detect`](./ai-code-detect/) | 判断一段代码是否由 AI 生成、AI 参与面有多大 | 双轴判定（文体层 + 纪律层），纪律层须用人工基线校准；仅支持 Python，可判到项目级/文件级，做不到行级 |
 | [`autodl-gpu-training`](./autodl-gpu-training/) | 在 AutoDL 云服务器上租用 GPU 并运行深度学习训练的通用流程 | 全流程链条完整清晰，傻瓜式教学，但与 AutoDL 绑定，不通用 |
-| [`babeldoc-trans`](./babeldoc-trans/) | PDF 论文自动翻译 | 基于 BabelDOC 引擎，零外部 API，保留原始排版，包含翻译质量方法论 |
+| [`babeldoc-trans`](./babeldoc-trans/) | PDF 论文自动翻译 | 基于 BabelDOC 引擎，免密钥（本技能零翻译 API 请求，翻译由宿主智能体模型通道完成），保留原始排版，包含翻译质量方法论 |
 | [`deeplearning-digest`](./deeplearning-digest/) | 深度学习相关论文解读 | 纯提示词、零依赖，面向深度学习初学者的低门槛讲解生成 |
 | [`paper-translation`](./paper-translation/) | 学术论文中译 | 以"中文写作水准"为核心导向，强调"先吃透意思，再用中文说话" |
 
@@ -60,7 +60,7 @@ Feel free to browse, but no promises it'll fit your workflow.
 **输入**：arXiv 链接 / arXiv ID / 本地 PDF  
 **输出**：保留原始排版的中文 PDF（可选双语对照）
 
-- **零外部 API**：翻译由 Agent 在对话中完成，无需 OpenAI API Key 或任何外部翻译服务
+- **免密钥（keyless）**：本技能与 BabelDOC 不发起翻译请求，不读取或配置 `BABELDOC_API_KEY`，不依赖 `openai` SDK；翻译由宿主智能体在对话中用其自身模型通道完成（智能体软件内部 API，或内置/代转官方 API），密钥与计费在宿主侧，用户本机零配置。BabelDOC 只负责本地版面解析与渲染。
 - **智能版式保全**：图表、公式、图片位置不变；公式保护，不破坏数学符号
 - **四位一体质量方法论**：术语一致性引擎 + 形态冻结 + 数据保真（去幻觉）+ 学术文体与回译（去 AI 味）
 - **内置学术文体规范**：以"中文写作水准"为首要目标，显著降低翻译腔
