@@ -25,10 +25,13 @@ from collections import Counter
 
 TITLE_CANDIDATES = ("参考文献", "References", "REFERENCES")
 COLUMN_GAP_PT = 80.0     # 判定两栏的最小栏间空白阈值
-TOP_MARGIN = 50.0        # 非标题页参考文献区顶部留白（下限）
+TOP_MARGIN = 50.0        # 非标题页参考文献区顶部留白（下限）——**重绘区**留白，与页眉带无关
 BOTTOM_MARGIN = 40.0     # 页脚留白
+HEADER_BAND = 45.0       # 页眉带：行底边 < 该值即视为运行页眉，不参与文献区判定
+                         # （实测经验值，故与 TOP_MARGIN 不同，两者语义不同、不要合并）
 HEADER_GAP_PT = 6.0      # 页眉与正文的最小垂直间隔，用于识别运行页眉
 GUTTER_RATIO = 0.12      # 版心中段「被正文行穿过的比例」低于此值即认定存在栏间中缝（双栏）
+COL_OVERLAP_MAX = 0.5    # 两「栏」区间重叠宽度 / 较窄栏宽 超过此值即判为栏检测失败
 
 # ---- 文献区终点的「结构特征」判定（不依赖章节标题）---------------------------------
 # 大量 arXiv 论文的参考文献之后**没有任何章节标题**，直接排附录表格（页首即 "Table 2."
@@ -52,7 +55,7 @@ def content_lines(page):
                 continue
             y0 = min(s["bbox"][1] for s in sps)
             y1 = max(s["bbox"][3] for s in sps)
-            if y0 < 45 or y1 > page_h - 40:
+            if y0 < HEADER_BAND or y1 > page_h - BOTTOM_MARGIN:
                 continue
             txt = " ".join(s["text"] for s in sps).strip()
             if txt:
@@ -203,7 +206,7 @@ def find_ref_end_pno(doc, title_pno, title_bbox, title_size, ref_size):
                         continue
                     y0 = sp["bbox"][1]
                     # 跳过页眉/页脚带；章节标题通常位于版心顶部区域
-                    if y0 < 45 or y0 > page_h - 40:
+                    if y0 < HEADER_BAND or y0 > page_h - BOTTOM_MARGIN:
                         continue
                     size = sp["size"]
                     # 章节标题字号应接近（不小于 0.8 倍）参考文献大标题；
@@ -459,10 +462,20 @@ def detect_columns(spans):
     right = [s for s in spans if s["x0"] >= split]
     if not left or not right:
         return [(min(s["x0"] for s in spans), max(s["x1"] for s in spans))]
-    return [
+    cols = [
         (min(s["x0"] for s in left), left_x1),
         (right_x0, max(s["x1"] for s in right)),
     ]
+    # 重叠自检（关键）：两个「栏」若几乎完全覆盖同一块版心，说明第二峰其实是
+    # 参考文献区的**悬挂缩进 / 编号缩进**，不是真栏边界。此时若照原样返回，上层会
+    # 用两个重叠的全宽矩形各提取一遍 → 文本重复且阅读顺序错乱 → 条目切分残缺
+    # （实测一篇 27 条文献被切成 7 条，编号 1,2,3 后直接跳 22，最终擦除重绘把
+    # 第 4–20 条静默抹掉）。重叠率超阈值即判为聚类失败，交回上层按版心中缝拆栏。
+    inter = min(cols[0][1], cols[1][1]) - max(cols[0][0], cols[1][0])
+    narrow = min(cols[0][1] - cols[0][0], cols[1][1] - cols[1][0])
+    if inter > 0 and narrow > 0 and inter / narrow > COL_OVERLAP_MAX:
+        return [(min(s["x0"] for s in spans), max(s["x1"] for s in spans))]
+    return cols
 
 
 def dominant_size(spans):
@@ -503,18 +516,15 @@ def build_cells(doc, title_pno, title_bbox, title_size, cols, spans, end_pno=Non
             else:
                 y_top = page_top
             cells.append((p, cx0, cx1, y_top, y_bottom))
-    # 去重 cells：detect_columns 在 references 区域偶尔会返回完全相同的栏区间
-    # （如本论文就是 cols=[(58.5,553.3),(58.5,553.3)] 两个一样），导致每页构造 2 个重复 cells，
-    # refs_text 被抽 2 遍、split 时出现镜像重复；用 (p, cx0, cx1) 唯一键去重。
-    _seen = set()
-    _uniq_cells = []
-    for _c in cells:
-        _k = (_c[0], round(_c[1], 2), round(_c[2], 2))
-        if _k in _seen:
-            continue
-        _seen.add(_k)
-        _uniq_cells.append(_c)
-    cells = _uniq_cells
+    # 防回归：若栏区间再次出现相同/重叠（历史上 detect_columns 曾返回
+    # [(58.5,553.3),(58.5,553.3)] 两个一样的「栏」），这里会重复构造 cells，
+    # 使 refs_text 被抽两遍、条目镜像重复。根因已在 detect_columns 的重叠闸门
+    # （COL_OVERLAP_MAX）处修掉，故此处**不再静默去重**——静默兜底会掩盖根因复发，
+    # 改为显式报错并由上层回退（未擦除任何内容）。
+    _keys = [(c[0], round(c[1], 2), round(c[2], 2)) for c in cells]
+    if len(set(_keys)) != len(_keys):
+        raise RuntimeError(
+            "构造出重复的擦除单元格（栏区间重叠/重复）→ 放弃悬挂缩进重排，保持原版式")
     return cells, page_w
 
 
@@ -625,6 +635,16 @@ def split_entries_text(refs_text):
     return entries
 
 
+def entry_leading_numbers(entries):
+    """取每条开头的编号（'12. Author…' / '[12] Author…'），缺失的条目跳过。"""
+    nums = []
+    for e in entries:
+        m = re.match(r"\s*\[?(\d{1,3})\]?[\.\]\)]?\s", e)
+        if m:
+            nums.append(int(m.group(1)))
+    return nums
+
+
 def validate_entries(entries):
     """重排前的最后一道闸门：提取结果必须像一份文献表，否则宁可不重排。
 
@@ -632,14 +652,29 @@ def validate_entries(entries):
     而覆盖率、注入命中率、标签校验全都照绿（没有任何自检能看出来）。因此动笔擦除
     之前必须自检，通过不了就抛错放弃重排（上层会回退为不改版式的单语成品）。
 
-    判据：条目数 >= 3，且含四位年份（19xx/20xx）的条目占比 >= 50%
-    （文献条目几乎必带年份，附录表格 / 图注 / 正文碎片不具备这一特征）。
+    判据：
+      1. 条目数 >= 3；
+      2. 含四位年份（19xx/20xx）的条目占比 >= 50%
+         （文献条目几乎必带年份，附录表格 / 图注 / 正文碎片不具备这一特征）；
+      3. **条目数不得远少于编号跨度**：由首末编号推出「应有条数」，实际切出的条目
+         若不足其 60%，说明切分漏了条目（编号粘连、行序错乱、栏矩形重叠等）。
+         实测一篇 27 条文献的表：末条编号已是 27，却只切出 15 条（6./7./9. 等编号
+         在源 PDF 文本层就被页码与字间空格吞掉）。这种表**不能重排**——一旦擦除，
+         那些没被单独切出的条目会被一并抹掉，且事后无法从成品里看出来。
     """
     if len(entries) < 3:
         return False, f"仅切出 {len(entries)} 条"
     dated = sum(1 for e in entries if re.search(r"(?:19|20)\d{2}", e))
     if dated < max(2, int(len(entries) * 0.5)):
         return False, f"仅 {dated}/{len(entries)} 条含四位年份，不像文献表"
+    nums = entry_leading_numbers(entries)
+    if len(nums) >= 3:
+        lo, hi = min(nums), max(nums)
+        implied = hi - lo + 1
+        if implied > len(nums) and len(entries) < 0.6 * implied:
+            return False, (
+                f"仅切出 {len(entries)} 条，但编号跨度为 {lo}–{hi}"
+                f"（应有约 {implied} 条）→ 切分不完整，疑有编号未被识别")
     return True, ""
 
 
@@ -841,7 +876,10 @@ def reflow_pdf(inp, outp, cap=None, tiny=None):
         print("[字形] 内建 helv 显示不了以下字符（会被静默替换成「·」），已归一化："
               + " ".join(f"{c}(U+{ord(c):04X})" for c in sorted(mapped)))
     entries = split_entries_text(refs_text)
-    print(f"[切分] 共 {len(entries)} 条；首条={entries[0][:35]!r} 末条={entries[-1][:35]!r}")
+    _nums = entry_leading_numbers(entries)
+    _span = f"编号跨度 {min(_nums)}–{max(_nums)}" if _nums else "无编号"
+    print(f"[切分] 共 {len(entries)} 条（{_span}）；"
+          f"首条={entries[0][:35]!r} 末条={entries[-1][:35]!r}")
 
     # 最后一道闸门：擦除前先确认提取结果确实像文献表，否则放弃重排。
     # 重排是「先擦后画」，出错即不可逆丢内容，而覆盖率 / 注入命中率都看不出来。
@@ -908,9 +946,7 @@ def reflow_pdf(inp, outp, cap=None, tiny=None):
                     doc.insert_page(doc.page_count)
                     np_ = doc.page_count - 1
                     cells.append((np_, cx0, cx1, TOP_MARGIN, doc[np_].rect.height - BOTTOM_MARGIN))
-                    pno, cx0, cx1, y_top, y_bottom = cells[ci]
-                else:
-                    pno, cx0, cx1, y_top, y_bottom = cells[ci]
+                pno, cx0, cx1, y_top, y_bottom = cells[ci]
                 y = y_top
             used_pages.add(pno)
             doc[pno].insert_text((x, y), line, fontname="helv", fontsize=size, color=(0, 0, 0))
